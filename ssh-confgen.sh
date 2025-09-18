@@ -11,7 +11,7 @@ DEFAULT_KEY="$HOME/.ssh/id_rsa"
 
 show_help() {
     cat << EOF
-SSH Config Generator v2.3
+SSH Config Generator v2.4
 
 Использование:
   ./ssh-confgen.sh [ОПЦИИ] --group ИМЯ_ГРУППЫ --alias АЛИАС --host ХОСТ
@@ -43,6 +43,67 @@ SSH Config Generator v2.3
   # Проверка конфигурации
   ./ssh-confgen.sh -g test --alias testhost --host 1.1.1.1 --test
 EOF
+}
+
+# Функция для проверки существования алиаса в других группах
+check_alias_in_other_groups() {
+    local alias="$1"
+    local current_group="$2"
+    local conflict_files=()
+    
+    # Ищем алиас во всех конфигурационных файлах, кроме текущей группы
+    for config_file in "$CONFIG_DIR"/*.conf; do
+        if [[ -f "$config_file" && "$(basename "$config_file")" != "${current_group}.conf" ]]; then
+            if grep -q "^Host $alias$" "$config_file"; then
+                conflict_files+=("$config_file")
+            fi
+        fi
+    done
+    
+    if [[ ${#conflict_files[@]} -gt 0 ]]; then
+        echo "Предупреждение: Алиас '$alias' уже существует в других группах:"
+        for file in "${conflict_files[@]}"; do
+            echo "  - $(basename "$file" .conf)"
+        done
+        echo ""
+        
+        read -p "Продолжить создание дубликата? (y/N): " -n 1 -r
+        echo ""
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Операция отменена."
+            exit 1
+        fi
+    fi
+}
+
+# Функция для удаления блока конфигурации по алиасу
+remove_host_block() {
+    local file="$1"
+    local alias="$2"
+    local temp_file=$(mktemp)
+    
+    awk -v alias="$alias" '
+        BEGIN { in_block = 0; skip = 0 }
+        /^Host / {
+            if (in_block) {
+                in_block = 0
+                skip = 0
+            }
+            if ($0 == "Host " alias) {
+                in_block = 1
+                skip = 1
+                next
+            }
+        }
+        skip && /^[[:space:]]/ { next }
+        /^[[:space:]]*$/ && in_block { 
+            in_block = 0
+            next 
+        }
+        { print }
+    ' "$file" > "$temp_file"
+    
+    mv "$temp_file" "$file"
 }
 
 # Парсинг аргументов
@@ -128,6 +189,9 @@ if [[ -z "$NO_INCLUDE" ]] && ! grep -q "Include config.d/*" "$MAIN_CONFIG"; then
     echo -e "\n# Auto-included configs\nInclude config.d/*" >> "$MAIN_CONFIG"
     chmod 600 "$MAIN_CONFIG"
 fi
+
+# Проверка на наличие алиаса в других группах
+check_alias_in_other_groups "$SERVER_ALIAS" "$GROUP_NAME"
 
 # Генерация конфига
 GROUP_FILE="$CONFIG_DIR/${GROUP_NAME}.conf"
