@@ -11,7 +11,7 @@ DEFAULT_KEY="$HOME/.ssh/id_rsa"
 
 show_help() {
     cat << EOF
-SSH Config Generator v2.1
+SSH Config Generator v2.2
 
 Использование:
   ./ssh-confgen.sh [ОПЦИИ] --group ИМЯ_ГРУППЫ --alias АЛИАС --host ХОСТ
@@ -25,6 +25,7 @@ SSH Config Generator v2.1
   -u, --user ПОЛЬЗОВАТЕЛЬ   Имя пользователя (по умолчанию: $DEFAULT_USER)
   -p, --port ПОРТ           SSH порт (по умолчанию: $DEFAULT_PORT)
   -i, --identity-file ПУТЬ  Путь к приватному ключу (по умолчанию: $DEFAULT_KEY)
+  -j, --jump-host АЛИАС     Алиас jump host сервера (nexthop)
   --help                    Показать эту справку
 
 Дополнительные опции:
@@ -35,9 +36,9 @@ SSH Config Generator v2.1
   # Базовое использование
   ./ssh-confgen.sh -g work -a node1 --host 10.1.1.5 -u admin -p 2222
 
-  # С кастомным ключом
+  # С кастомным ключом и jump host
   ./ssh-confgen.sh --group production --alias web-server --host example.com \\
-    --user deploy --identity-file ~/.ssh/deploy_key
+    --user deploy --identity-file ~/.ssh/deploy_key --jump-host bastion
 
   # Проверка конфигурации
   ./ssh-confgen.sh -g test --alias testhost --host 1.1.1.1 --test
@@ -65,6 +66,9 @@ while [[ $# -gt 0 ]]; do
         shift; shift ;;
         -i|--identity-file)
         IDENTITY_FILE="$2"
+        shift; shift ;;
+        -j|--jump-host)
+        JUMP_HOST="$2"
         shift; shift ;;
         --test)
         TEST_MODE=1
@@ -109,6 +113,7 @@ if [[ -n "$TEST_MODE" ]]; then
     echo "    User $USER_NAME"
     echo "    Port $SSH_PORT"
     echo "    IdentityFile $IDENTITY_FILE"
+    [[ -n "$JUMP_HOST" ]] && echo "    ProxyJump $JUMP_HOST"
     echo "    ServerAliveInterval 60"
     echo "----------------------------------------"
     exit 0
@@ -133,6 +138,7 @@ GROUP_FILE="$CONFIG_DIR/${GROUP_NAME}.conf"
     echo "    User $USER_NAME"
     echo "    Port $SSH_PORT"
     echo "    IdentityFile $IDENTITY_FILE"
+    [[ -n "$JUMP_HOST" ]] && echo "    ProxyJump $JUMP_HOST"
     echo "    ServerAliveInterval 60"
     echo "    StrictHostKeyChecking accept-new"
     echo "    LogLevel ERROR"
