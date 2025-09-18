@@ -11,7 +11,7 @@ DEFAULT_KEY="$HOME/.ssh/id_rsa"
 
 show_help() {
     cat << EOF
-SSH Config Generator v2.2
+SSH Config Generator v2.3
 
 Использование:
   ./ssh-confgen.sh [ОПЦИИ] --group ИМЯ_ГРУППЫ --alias АЛИАС --host ХОСТ
@@ -131,23 +131,105 @@ fi
 
 # Генерация конфига
 GROUP_FILE="$CONFIG_DIR/${GROUP_NAME}.conf"
-{
-    echo "# Группа: $GROUP_NAME (сгенерировано $(date))"
-    echo "Host $SERVER_ALIAS"
-    echo "    HostName $HOST_ADDR"
-    echo "    User $USER_NAME"
-    echo "    Port $SSH_PORT"
-    echo "    IdentityFile $IDENTITY_FILE"
-    [[ -n "$JUMP_HOST" ]] && echo "    ProxyJump $JUMP_HOST"
-    echo "    ServerAliveInterval 60"
-    echo "    StrictHostKeyChecking accept-new"
-    echo "    LogLevel ERROR"
-    echo ""
-} >> "$GROUP_FILE"
+
+# Проверяем, существует ли алиас в файле
+if [[ -f "$GROUP_FILE" ]] && grep -q "^Host $SERVER_ALIAS$" "$GROUP_FILE"; then
+    # Алиас существует - редактируем существующую запись
+    echo "Обновление существующей конфигурации для '$SERVER_ALIAS'"
+    
+    # Создаем временный файл
+    TEMP_FILE=$(mktemp)
+    
+    # Копируем и редактируем конфиг
+    awk -v alias="$SERVER_ALIAS" \
+        -v host="$HOST_ADDR" \
+        -v user="$USER_NAME" \
+        -v port="$SSH_PORT" \
+        -v key="$IDENTITY_FILE" \
+        -v jump="$JUMP_HOST" '
+    BEGIN { in_block = 0; block_updated = 0 }
+    /^Host / {
+        if (in_block) {
+            in_block = 0
+        }
+        if ($0 == "Host " alias) {
+            in_block = 1
+            block_updated = 1
+            print "Host " alias
+            print "    HostName " host
+            print "    User " user
+            print "    Port " port
+            print "    IdentityFile " key
+            if (jump != "") {
+                print "    ProxyJump " jump
+            }
+            print "    ServerAliveInterval 60"
+            print "    StrictHostKeyChecking accept-new"
+            print "    LogLevel ERROR"
+            print ""
+            next
+        }
+    }
+    in_block && /^[[:space:]]*(HostName|User|Port|IdentityFile|ProxyJump|ServerAliveInterval|StrictHostKeyChecking|LogLevel)/ {
+        # Пропускаем старые параметры внутри блока
+        next
+    }
+    /^[[:space:]]*$/ && in_block {
+        # Пропускаем пустые строки внутри блока
+        next
+    }
+    /^Host / {
+        # Начало нового блока - выходим из текущего
+        in_block = 0
+    }
+    {
+        print $0
+    }
+    END {
+        if (!block_updated) {
+            # Если блок не был обновлен, добавляем его в конец
+            print ""
+            print "Host " alias
+            print "    HostName " host
+            print "    User " user
+            print "    Port " port
+            print "    IdentityFile " key
+            if (jump != "") {
+                print "    ProxyJump " jump
+            }
+            print "    ServerAliveInterval 60"
+            print "    StrictHostKeyChecking accept-new"
+            print "    LogLevel ERROR"
+        }
+    }
+    ' "$GROUP_FILE" > "$TEMP_FILE"
+    
+    # Заменяем оригинальный файл
+    mv "$TEMP_FILE" "$GROUP_FILE"
+else
+    # Алиас не существует - добавляем новую запись
+    echo "Добавление новой конфигурации для '$SERVER_ALIAS'"
+    {
+        if [[ -f "$GROUP_FILE" ]]; then
+            echo ""
+        fi
+        echo "# Группа: $GROUP_NAME (сгенерировано $(date))"
+        echo "Host $SERVER_ALIAS"
+        echo "    HostName $HOST_ADDR"
+        echo "    User $USER_NAME"
+        echo "    Port $SSH_PORT"
+        echo "    IdentityFile $IDENTITY_FILE"
+        [[ -n "$JUMP_HOST" ]] && echo "    ProxyJump $JUMP_HOST"
+        echo "    ServerAliveInterval 60"
+        echo "    StrictHostKeyChecking accept-new"
+        echo "    LogLevel ERROR"
+        echo ""
+    } >> "$GROUP_FILE"
+fi
 
 # Установка прав
 chmod 600 "$GROUP_FILE"
 
-echo "Успешно! Конфиг добавлен в группу '$GROUP_NAME'"
+echo "Успешно! Конфиг добавлен/обновлен в группе '$GROUP_NAME'"
 echo "Файл: $GROUP_FILE"
 echo "Для подключения используйте: ssh $SERVER_ALIAS"
